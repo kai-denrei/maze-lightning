@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a0a0a">
+<title>Lightning Maze — BFS Visualizer</title>
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --panel: #0c0c0c;
+    --border: #1a1a1a;
+    --dim: #3a3a3a;
+    --mid: #555;
+    --txt: #777;
+    --accent: #aaa87a;
+    --blk-on: #5a5a42;
+    --blk-tip: #8a8a6a;
+    --log-bg: #080808;
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg); height: 100%;
+    font-family: 'Courier New', monospace;
+    display: flex; flex-direction: column;
+    padding-top: var(--safe-t);
+    padding-bottom: var(--safe-b);
+    padding-left: var(--safe-l);
+    padding-right: var(--safe-r);
+  }
+
+  /* ── Top bar ── */
+  #topbar {
+    width: 100%; background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 8px 16px; display: flex; align-items: center; gap: 12px;
+    flex-shrink: 0; user-select: none; z-index: 10;
+    flex-wrap: wrap;
+  }
+  #topbar .brand { color: var(--mid); font-size: 10px; letter-spacing: 3px; text-transform: uppercase; white-space: nowrap; }
+  .sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+  #topbar button {
+    background: #111; color: var(--txt); border: 1px solid #2a2a2a;
+    padding: 4px 14px; font-family: inherit; font-size: 10px;
+    cursor: pointer; letter-spacing: 1px; white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #topbar button:hover { background: #1a1a1a; color: #aaa; border-color: #444; }
+  #topbar button:active { background: #222; }
+
+  .slider-row { display: flex; align-items: center; gap: 6px; height: 18px; }
+  .slider-row .lbl { color: #444; font-size: 9px; text-transform: uppercase; letter-spacing: 1px; white-space: nowrap; }
+  .slider-row .val { color: var(--accent); font-size: 10px; min-width: 26px; text-align: right; }
+  .block-track {
+    display: flex; gap: 1px; cursor: pointer; height: 12px; align-items: flex-end; width: 80px;
+    -webkit-tap-highlight-color: transparent; touch-action: none;
+  }
+  .block-track .blk { flex: 1; background: var(--border); height: 100%; transition: background 0.05s; }
+  .block-track .blk.on { background: var(--blk-on); }
+  .block-track .blk.on.tip { background: var(--blk-tip); }
+
+
+  /* ── Main area — desktop: side by side ── */
+  #main { flex: 1; display: flex; overflow: hidden; min-height: 0; }
+
+  #canvas-area {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    min-width: 0; overflow: hidden; background: #000;
+  }
+  canvas { display: block; }
+
+  /* ── Right column — desktop ── */
+  #right-col {
+    width: 230px; flex-shrink: 0;
+    background: var(--log-bg); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+
+  .log-panel {
+    flex: 1; display: flex; flex-direction: column;
+    min-height: 0; overflow: hidden;
+  }
+  .log-panel + .log-panel { border-top: 1px solid var(--border); }
+  .log-panel .log-title {
+    color: var(--dim); font-size: 9px; letter-spacing: 2px; text-transform: uppercase;
+    padding: 6px 10px 4px; flex-shrink: 0;
+  }
+  .log-content {
+    flex: 1; overflow-y: auto; padding: 4px 10px;
+    font-size: 10px; line-height: 1.6; color: #4a4a3a;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+  }
+  .log-content::-webkit-scrollbar { width: 3px; }
+  .log-content::-webkit-scrollbar-track { background: var(--log-bg); }
+  .log-content::-webkit-scrollbar-thumb { background: var(--border); }
+  .log-content .t { color: #2a2a2a; }
+  .log-content .hi { color: var(--accent); }
+  .log-content .err { color: #8a4a3a; }
+  .log-content .kw { color: #5a6a5a; }
+  .log-content .fn { color: #6a6a55; }
+
+  /* ── About modal ── */
+  #modal-bg {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.85); z-index: 100;
+    justify-content: center; align-items: center;
+    padding: 20px;
+    padding-top: calc(20px + var(--safe-t));
+    padding-bottom: calc(20px + var(--safe-b));
+  }
+  #modal-bg.open { display: flex; }
+  #modal {
+    background: #0e0e0e; border: 1px solid #2a2a2a;
+    max-width: 560px; width: 100%; max-height: 100%; overflow-y: auto;
+    padding: 28px 32px; color: #888; font-size: 12px; line-height: 1.7;
+    -webkit-overflow-scrolling: touch;
+  }
+  #modal h2 { color: var(--accent); font-size: 14px; letter-spacing: 2px; margin-bottom: 14px; font-weight: normal; text-transform: uppercase; }
+  #modal h3 { color: var(--txt); font-size: 11px; letter-spacing: 1px; margin: 16px 0 6px; text-transform: uppercase; font-weight: normal; }
+  #modal p { margin-bottom: 10px; }
+  #modal a { color: #7a7a5a; }
+  #modal .close-btn {
+    display: inline-block; margin-top: 16px;
+    background: #111; border: 1px solid #2a2a2a; color: #666;
+    padding: 8px 24px; font-family: inherit; font-size: 11px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #modal .close-btn:hover { color: #aaa; border-color: #444; }
+  #modal::-webkit-scrollbar { width: 4px; }
+  #modal::-webkit-scrollbar-track { background: #0e0e0e; }
+  #modal::-webkit-scrollbar-thumb { background: #222; }
+
+  /* ────────────────────────────────────
+     MOBILE — stacked layout
+     ──────────────────────────────────── */
+  @media (max-width: 768px) {
+    body { overflow: auto; -webkit-overflow-scrolling: touch; }
+
+    #topbar {
+      padding: 8px 12px; gap: 8px;
+      flex-wrap: wrap; justify-content: center;
+    }
+    #topbar .brand { width: 100%; text-align: center; font-size: 9px; margin-bottom: 2px; }
+
+    /* Hide separators on mobile — too noisy */
+    .sep { display: none; }
+
+
+    /* Buttons side by side, full width */
+    .btn-group { display: flex; gap: 6px; width: 100%; }
+    .btn-group button { flex: 1; padding: 8px 0; font-size: 11px; }
+
+    /* Sliders row — wraps if needed */
+    .slider-group { display: flex; gap: 10px; width: 100%; justify-content: center; flex-wrap: wrap; }
+    .block-track { width: 55px; height: 16px; }
+
+    /* Main stacks vertically */
+    #main { flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+    #canvas-area { flex: none; padding: 4px; }
+    canvas { width: 100% !important; height: auto !important; }
+
+    /* Log column becomes bottom section */
+    #right-col {
+      width: 100%; border-left: none; border-top: 1px solid var(--border);
+      flex-direction: row; flex-shrink: 0;
+      height: 200px; min-height: 200px;
+    }
+    .log-panel { flex: 1; min-width: 0; }
+    .log-panel + .log-panel { border-top: none; border-left: 1px solid var(--border); }
+    .log-content { font-size: 9px; line-height: 1.5; padding: 4px 8px; }
+  }
+
+  /* ── iPhone SE / very small screens ── */
+  @media (max-width: 375px) {
+    #topbar { padding: 6px 8px; gap: 6px; }
+    .slider-group { gap: 8px; }
+    .block-track { width: 50px; }
+    .slider-row .lbl { font-size: 8px; }
+    .slider-row .val { font-size: 9px; }
+    #right-col { height: 160px; min-height: 160px; }
+    .log-content { font-size: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <span class="brand">Lightning Maze</span>
+  <div class="btn-group">
+    <button id="newStorm">NEW STORM</button>
+    <button id="aboutBtn">ABOUT</button>
+  </div>
+  <div class="sep"></div>
+  <div class="slider-group">
+    <div class="slider-row">
+      <span class="lbl">Walls</span>
+      <div class="block-track" id="densityTrack"></div>
+      <span class="val" id="densityVal">0.28</span>
+    </div>
+    <div class="slider-row">
+      <span class="lbl">Speed</span>
+      <div class="block-track" id="speedTrack"></div>
+      <span class="val" id="speedVal">3</span>
+    </div>
+    <div class="slider-row">
+      <span class="lbl">Size</span>
+      <div class="block-track" id="sizeTrack"></div>
+      <span class="val" id="sizeVal">800</span>
+    </div>
+  </div>
+</div>
+
+<div id="main">
+  <div id="canvas-area">
+    <canvas id="c" width="800" height="800"></canvas>
+  </div>
+  <div id="right-col">
+    <div class="log-panel">
+      <div class="log-title">event log</div>
+      <div class="log-content" id="log"></div>
+    </div>
+    <div class="log-panel">
+      <div class="log-title">code trace</div>
+      <div class="log-content" id="code-log"></div>
+    </div>
+  </div>
+</div>
+
+<div id="modal-bg">
+  <div id="modal">
+    <h2>Lightning Maze</h2>
+    <p>BFS shortest-path visualizer modeling dielectric breakdown / lightning strike through a random grid maze.</p>
+    <h3>Algorithm</h3>
+    <p>A random maze is generated where each cell is independently a wall with a given probability. Breadth-first search starts from the top center and explores level by level in all four cardinal directions, guaranteeing the shortest path. When the frontier reaches the bottom edge, the path is reconstructed by following parent pointers back to the source.</p>
+    <h3>Visual Phases</h3>
+    <p><strong>1. Frontier expansion</strong> &mdash; a moving wavefront of yellow light floods through the maze corridors, fading behind itself. This mimics the invisible stepped leader of real lightning probing downward.</p>
+    <p><strong>2. Path trace</strong> &mdash; from the bottom exit cell, the shortest path is retraced upward as a dim gray line, like the return stroke finding its channel.</p>
+    <p><strong>3. Lightning bolt</strong> &mdash; the path flickers on/off with a bright white-yellow glow, simulating the rapid illumination of a real lightning strike.</p>
+    <h3>Why It Looks Like Lightning</h3>
+    <p>Real lightning follows paths of least electrical resistance through ionized air. BFS finds the shortest route through the maze in exactly the same way. The jagged, branching structure emerges naturally from the random wall placement.</p>
+    <h3>References</h3>
+    <p>Dr. Matthew Henderson &mdash; original lightning algorithm animation<br>
+    Cliff Pickover &mdash; <a href="https://x.com/pickover/status/1961461748449354132" target="_blank">tweet sharing the animation</a><br>
+    Numberphile &mdash; "Lightning Algorithm" concept<br>
+    BFS &mdash; <a href="https://en.wikipedia.org/wiki/Breadth-first_search" target="_blank">Wikipedia: Breadth-first search</a></p>
+    <h3>Controls</h3>
+    <p><strong>Walls</strong> &mdash; wall density (0.10 to 0.50). Higher = more walls, harder maze.<br>
+    <strong>Speed</strong> &mdash; BFS layers per animation frame (1&ndash;12).<br>
+    <strong>Size</strong> &mdash; canvas pixel dimensions, desktop only (400&ndash;1000). On mobile the canvas auto-sizes to fit the screen.</p>
+    <button class="close-btn" id="modalClose">CLOSE</button>
+  </div>
+</div>
+
+<script>
+// ── Detect mobile ──
+function isMobile() { return window.innerWidth <= 768; }
+
+// ── Block slider widget (mouse + touch) ──
+function createBlockSlider(trackEl, valEl, min, max, step, initial, formatter, onChange) {
+  const steps = Math.round((max - min) / step);
+  const blocks = [];
+  for (let i = 0; i <= steps; i++) {
+    const blk = document.createElement('div');
+    blk.classList.add('blk');
+    trackEl.appendChild(blk);
+    blocks.push(blk);
+  }
+  let currentIdx = Math.round((initial - min) / step);
+
+  function render() {
+    for (let i = 0; i <= steps; i++) {
+      blocks[i].classList.toggle('on', i <= currentIdx);
+      blocks[i].classList.toggle('tip', i === currentIdx);
+    }
+    valEl.textContent = formatter(min + currentIdx * step);
+  }
+
+  function setFromX(clientX) {
+    const rect = trackEl.getBoundingClientRect();
+    const x = Math.max(0, Math.min(clientX - rect.left, rect.width));
+    currentIdx = Math.round((x / rect.width) * steps);
+    render();
+  }
+
+  // Mouse
+  let dragging = false;
+  trackEl.addEventListener('mousedown', (e) => { dragging = true; setFromX(e.clientX); });
+  window.addEventListener('mousemove', (e) => { if (dragging) setFromX(e.clientX); });
+  window.addEventListener('mouseup', () => { if (dragging) { dragging = false; onChange(min + currentIdx * step); } });
+
+  // Touch
+  trackEl.addEventListener('touchstart', (e) => {
+    e.preventDefault(); dragging = true;
+    setFromX(e.touches[0].clientX);
+  }, { passive: false });
+  trackEl.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (dragging) setFromX(e.touches[0].clientX);
+  }, { passive: false });
+  trackEl.addEventListener('touchend', () => {
+    if (dragging) { dragging = false; onChange(min + currentIdx * step); }
+  });
+
+  render();
+  return { getValue() { return min + currentIdx * step; } };
+}
+
+// ── Logging ──
+const logEl = document.getElementById('log');
+const codeLogEl = document.getElementById('code-log');
+let logCounter = 0;
+let codeCounter = 0;
+
+function appendLog(target, counter, msg, cls) {
+  const line = document.createElement('div');
+  const ts = document.createElement('span');
+  ts.className = 't';
+  ts.textContent = String(counter).padStart(4, '0') + ' ';
+  line.appendChild(ts);
+  const content = document.createElement('span');
+  if (cls) content.className = cls;
+  content.textContent = msg;
+  line.appendChild(content);
+  target.appendChild(line);
+  target.scrollTop = target.scrollHeight;
+}
+
+function log(msg, cls) { logCounter++; appendLog(logEl, logCounter, msg, cls); }
+function clog(msg, cls) { codeCounter++; appendLog(codeLogEl, codeCounter, msg, cls || 'fn'); }
+
+function clearLogs() {
+  logEl.innerHTML = '';
+  codeLogEl.innerHTML = '';
+  logCounter = 0;
+  codeCounter = 0;
+}
+
+// ── Canvas & grid ──
+const canvas = document.getElementById('c');
+let ctx = canvas.getContext('2d');
+let CELL = 4;
+let COLS, ROWS;
+
+function recalcGrid() {
+  COLS = Math.floor(canvas.width / CELL);
+  ROWS = Math.floor(canvas.height / CELL);
+}
+recalcGrid();
+
+// Compute ideal canvas size for mobile
+function getMobileCanvasSize() {
+  const area = document.getElementById('canvas-area');
+  const w = area.clientWidth - 8; // 4px padding each side
+  // Round down to nearest multiple of CELL
+  return Math.floor(w / CELL) * CELL;
+}
+
+let maze, layers, path, maxDist, sourceCell;
+let phase, layerIdx, strikePos, flashCount, pauseFrame;
+let animId = null;
+
+const mazeCanvas = document.createElement('canvas');
+let mazeCtx = mazeCanvas.getContext('2d');
+const WAVE_TRAIL = 14;
+
+// ── Sliders ──
+const densitySlider = createBlockSlider(
+  document.getElementById('densityTrack'), document.getElementById('densityVal'),
+  0.10, 0.50, 0.02, 0.28, v => v.toFixed(2), () => resetAll()
+);
+const speedSlider = createBlockSlider(
+  document.getElementById('speedTrack'), document.getElementById('speedVal'),
+  1, 12, 1, 3, v => String(Math.round(v)), () => {}
+);
+const sizeSlider = createBlockSlider(
+  document.getElementById('sizeTrack'), document.getElementById('sizeVal'),
+  400, 1000, 50, 800, v => String(Math.round(v)), () => resetAll()
+);
+
+document.getElementById('newStorm').addEventListener('click', resetAll);
+
+// ── About modal ──
+const modalBg = document.getElementById('modal-bg');
+document.getElementById('aboutBtn').addEventListener('click', () => { modalBg.classList.add('open'); });
+document.getElementById('modalClose').addEventListener('click', () => { modalBg.classList.remove('open'); });
+modalBg.addEventListener('click', (e) => { if (e.target === modalBg) modalBg.classList.remove('open'); });
+
+// ── Maze generation ──
+function generateMaze() {
+  const wallProb = densitySlider.getValue();
+  maze = new Uint8Array(ROWS * COLS);
+  let wallCount = 0;
+  for (let i = 0; i < ROWS * COLS; i++) {
+    maze[i] = Math.random() < wallProb ? 1 : 0;
+    if (maze[i]) wallCount++;
+  }
+  const midCol = Math.floor(COLS / 2);
+  maze[midCol] = 0;
+  maze[(ROWS - 1) * COLS + midCol] = 0;
+
+  clog('generateMaze()');
+  clog('  wallProb = ' + wallProb.toFixed(2));
+  clog('  grid = new Uint8Array(' + (ROWS * COLS) + ')');
+  clog('  for i in 0..' + (ROWS*COLS) + ':');
+  clog('    maze[i] = rand() < ' + wallProb.toFixed(2) + ' ? 1 : 0');
+  clog('  walls placed: ' + wallCount);
+  log('maze: ' + COLS + 'x' + ROWS + ', ' + wallCount + ' walls (' + (100 * wallProb).toFixed(0) + '%)');
+}
+
+// ── Draw maze walls ──
+function drawMazeToBuffer() {
+  mazeCtx.fillStyle = '#000';
+  mazeCtx.fillRect(0, 0, canvas.width, canvas.height);
+  mazeCtx.strokeStyle = 'rgba(160,160,170,0.35)';
+  mazeCtx.lineWidth = 0.5;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (maze[r * COLS + c] === 1) continue;
+      const x = c * CELL, y = r * CELL;
+      if (c < COLS - 1 && maze[r * COLS + c + 1] === 1) { mazeCtx.beginPath(); mazeCtx.moveTo(x + CELL, y); mazeCtx.lineTo(x + CELL, y + CELL); mazeCtx.stroke(); }
+      if (r < ROWS - 1 && maze[(r + 1) * COLS + c] === 1) { mazeCtx.beginPath(); mazeCtx.moveTo(x, y + CELL); mazeCtx.lineTo(x + CELL, y + CELL); mazeCtx.stroke(); }
+      if (c > 0 && maze[r * COLS + c - 1] === 1) { mazeCtx.beginPath(); mazeCtx.moveTo(x, y); mazeCtx.lineTo(x, y + CELL); mazeCtx.stroke(); }
+      if (r > 0 && maze[(r - 1) * COLS + c] === 1) { mazeCtx.beginPath(); mazeCtx.moveTo(x, y); mazeCtx.lineTo(x + CELL, y); mazeCtx.stroke(); }
+      if (c === 0) { mazeCtx.beginPath(); mazeCtx.moveTo(x, y); mazeCtx.lineTo(x, y + CELL); mazeCtx.stroke(); }
+      if (c === COLS - 1) { mazeCtx.beginPath(); mazeCtx.moveTo(x + CELL, y); mazeCtx.lineTo(x + CELL, y + CELL); mazeCtx.stroke(); }
+      if (r === 0) { mazeCtx.beginPath(); mazeCtx.moveTo(x, y); mazeCtx.lineTo(x + CELL, y); mazeCtx.stroke(); }
+      if (r === ROWS - 1) { mazeCtx.beginPath(); mazeCtx.moveTo(x, y + CELL); mazeCtx.lineTo(x + CELL, y + CELL); mazeCtx.stroke(); }
+    }
+  }
+  clog('drawMazeToBuffer()');
+  clog('  rendered ' + COLS + 'x' + ROWS + ' wall edges');
+}
+
+// ── BFS ──
+function runBFS() {
+  const src = Math.floor(COLS / 2);
+  const dist = new Int32Array(ROWS * COLS).fill(-1);
+  const parent = new Int32Array(ROWS * COLS).fill(-1);
+  dist[src] = 0;
+  const layersArr = [[src]];
+  let frontier = [src];
+  let exitCell = -1;
+  let totalExplored = 1;
+
+  clog('runBFS()');
+  clog('  src = cell ' + src + ' (0,' + src + ')');
+  clog('  dist = Int32Array(' + (ROWS*COLS) + ').fill(-1)');
+  clog('  dist[src] = 0');
+  clog('  while frontier.length > 0:');
+  log('BFS from (0,' + (COLS >> 1) + ')');
+
+  while (frontier.length > 0) {
+    const next = [];
+    for (let i = 0; i < frontier.length; i++) {
+      const cell = frontier[i];
+      const r = Math.floor(cell / COLS);
+      const c = cell % COLS;
+      if (r === ROWS - 1) { exitCell = cell; break; }
+      for (let d = 0; d < 4; d++) {
+        const nr = r + (d === 0 ? -1 : d === 1 ? 1 : 0);
+        const nc = c + (d === 2 ? -1 : d === 3 ? 1 : 0);
+        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+        const ni = nr * COLS + nc;
+        if (maze[ni] === 1 || dist[ni] !== -1) continue;
+        dist[ni] = dist[cell] + 1;
+        parent[ni] = cell;
+        next.push(ni);
+      }
+    }
+    if (exitCell !== -1) break;
+    if (next.length > 0) {
+      totalExplored += next.length;
+      layersArr.push(next);
+      frontier = next;
+    } else break;
+  }
+
+  if (exitCell === -1) {
+    clog('  => no path found', 'err');
+    log('no path — blocked', 'err');
+    return null;
+  }
+
+  const p = [];
+  let cur = exitCell;
+  while (cur !== -1) { p.push(cur); cur = parent[cur]; }
+
+  const exitR = Math.floor(exitCell / COLS);
+  const exitC = exitCell % COLS;
+
+  clog('  layers = ' + layersArr.length + ', explored = ' + totalExplored);
+  clog('  exitCell = (' + exitR + ',' + exitC + ')');
+  clog('  path reconstruction:');
+  clog('    walk parent[] from exit to src');
+  clog('    path.length = ' + p.length);
+
+  log('path: ' + p.length + ' steps, ' + layersArr.length + ' layers', 'hi');
+  log('explored ' + totalExplored + ' (' + (100 * totalExplored / (ROWS * COLS)).toFixed(1) + '%)');
+  log('exit (' + exitR + ',' + exitC + ') depth=' + dist[exitCell]);
+
+  return { layers: layersArr, path: p, exitCell, dist, maxDist: dist[exitCell] };
+}
+
+function cellCX(idx) { return (idx % COLS) * CELL + CELL / 2; }
+function cellCY(idx) { return Math.floor(idx / COLS) * CELL + CELL / 2; }
+
+function drawSource() {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect((sourceCell % COLS) * CELL, Math.floor(sourceCell / COLS) * CELL, CELL, CELL);
+}
+
+// ── Animation ──
+function startAnimation(bfsResult) {
+  layers = bfsResult.layers;
+  path = bfsResult.path;
+  maxDist = bfsResult.maxDist;
+  phase = 'expand';
+  layerIdx = 0;
+  strikePos = 0;
+  flashCount = 0;
+  pauseFrame = 0;
+  sourceCell = Math.floor(COLS / 2);
+
+  drawMazeToBuffer();
+  ctx.drawImage(mazeCanvas, 0, 0);
+  drawSource();
+
+  clog('startAnimation()');
+  clog('  layers = ' + layers.length);
+  clog('  path = ' + path.length + ' cells');
+  clog('  phase = "expand"');
+  log('phase 1: frontier expanding');
+  animId = requestAnimationFrame(animationLoop);
+}
+
+function animationLoop() {
+  if (phase === 'expand') phaseExpand();
+  else if (phase === 'pause') phasePause();
+  else if (phase === 'trace') phaseTrace();
+  else if (phase === 'bolt') phaseBolt();
+  else return;
+  drawSource();
+  animId = requestAnimationFrame(animationLoop);
+}
+
+function phaseExpand() {
+  const spd = Math.round(speedSlider.getValue());
+  ctx.drawImage(mazeCanvas, 0, 0);
+  for (let s = 0; s < spd && layerIdx < layers.length; s++) layerIdx++;
+  const startLayer = Math.max(0, layerIdx - WAVE_TRAIL);
+  for (let li = startLayer; li < layerIdx && li < layers.length; li++) {
+    const layer = layers[li];
+    const age = layerIdx - li;
+    const t = 1 - (age - 1) / WAVE_TRAIL;
+    const alpha = 0.6 * t * t;
+    if (alpha < 0.01) continue;
+    const r = Math.round(200 + 55 * t);
+    const g = Math.round(180 + 55 * t);
+    const b = Math.round(80 + 40 * t);
+    ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+    for (let i = 0; i < layer.length; i++) {
+      const cell = layer[i];
+      ctx.fillRect((cell % COLS) * CELL, Math.floor(cell / COLS) * CELL, CELL, CELL);
+    }
+  }
+  if (layerIdx >= layers.length) {
+    clog('phaseExpand() complete');
+    clog('  layerIdx = ' + layerIdx);
+    log('frontier reached bottom');
+    phase = 'pause';
+    pauseFrame = 0;
+  }
+}
+
+function phasePause() {
+  pauseFrame++;
+  ctx.drawImage(mazeCanvas, 0, 0);
+  if (pauseFrame <= WAVE_TRAIL) {
+    const startLayer = Math.max(0, layers.length - (WAVE_TRAIL - pauseFrame));
+    for (let li = startLayer; li < layers.length; li++) {
+      const layer = layers[li];
+      const age = layers.length - li + pauseFrame;
+      const t = Math.max(0, 1 - (age - 1) / WAVE_TRAIL);
+      if (t <= 0.01) continue;
+      const alpha = 0.5 * t * t;
+      const r = Math.round(200 + 55 * t);
+      const g = Math.round(180 + 55 * t);
+      const b = Math.round(80 + 40 * t);
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+      for (let i = 0; i < layer.length; i++) {
+        const cell = layer[i];
+        ctx.fillRect((cell % COLS) * CELL, Math.floor(cell / COLS) * CELL, CELL, CELL);
+      }
+    }
+  } else if (pauseFrame > WAVE_TRAIL + 10) {
+    clog('phase = "trace"');
+    clog('  tracing path[0..' + (path.length-1) + '] bottom\u2192top');
+    log('phase 2: tracing path (' + path.length + ' cells)');
+    phase = 'trace';
+    strikePos = 0;
+  }
+}
+
+function phaseTrace() {
+  strikePos = Math.min(strikePos + 3, path.length - 1);
+  ctx.drawImage(mazeCanvas, 0, 0);
+  ctx.beginPath();
+  ctx.lineWidth = CELL * 0.8;
+  ctx.strokeStyle = 'rgba(150,150,140,0.5)';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.moveTo(cellCX(path[0]), cellCY(path[0]));
+  for (let i = 1; i <= strikePos; i++) ctx.lineTo(cellCX(path[i]), cellCY(path[i]));
+  ctx.stroke();
+  const tip = path[strikePos];
+  ctx.beginPath();
+  ctx.arc(cellCX(tip), cellCY(tip), CELL, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,220,0.8)';
+  ctx.fill();
+  if (strikePos >= path.length - 1) {
+    clog('phaseTrace() complete');
+    clog('  path fully drawn, strikePos = ' + strikePos);
+    clog('phase = "bolt"');
+    log('path connected \u2014 strike', 'hi');
+    phase = 'bolt';
+    flashCount = 0;
+  }
+}
+
+function phaseBolt() {
+  flashCount++;
+  ctx.drawImage(mazeCanvas, 0, 0);
+  const cycle = flashCount % 12;
+  const on = flashCount > 36 || cycle < 4 || (cycle >= 6 && cycle < 9);
+  if (flashCount === 1) { log('bolt: flicker 1'); clog('phaseBolt() cycle=1 ON'); }
+  if (flashCount === 5) clog('  cycle=1 OFF');
+  if (flashCount === 13) { log('bolt: flicker 2'); clog('  cycle=2 ON'); }
+  if (flashCount === 17) clog('  cycle=2 OFF');
+  if (flashCount === 25) { log('bolt: flicker 3'); clog('  cycle=3 ON'); }
+  if (flashCount === 37) { log('bolt: sustained'); clog('  sustained discharge ON'); }
+  if (!on) return;
+  const intensity = Math.min(1.0, 0.5 + flashCount / 50);
+  ctx.save();
+  ctx.shadowColor = `rgba(255,240,180,${0.6 * intensity})`;
+  ctx.shadowBlur = CELL * 6;
+  ctx.beginPath();
+  ctx.lineWidth = CELL * 1.2;
+  ctx.strokeStyle = `rgba(255,250,220,${0.7 * intensity})`;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.moveTo(cellCX(path[0]), cellCY(path[0]));
+  for (let i = 1; i < path.length; i++) ctx.lineTo(cellCX(path[i]), cellCY(path[i]));
+  ctx.stroke();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.lineWidth = CELL * 0.6;
+  ctx.strokeStyle = `rgba(255,255,245,${intensity})`;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.moveTo(cellCX(path[0]), cellCY(path[0]));
+  for (let i = 1; i < path.length; i++) ctx.lineTo(cellCX(path[i]), cellCY(path[i]));
+  ctx.stroke();
+  if (flashCount > 60) {
+    clog('phaseBolt() complete');
+    clog('  flashCount = ' + flashCount);
+    log('strike complete');
+    phase = 'idle';
+  }
+}
+
+// ── Full reset ──
+function resetAll() {
+  if (animId !== null) {
+    cancelAnimationFrame(animId);
+    animId = null;
+  }
+
+  // Determine canvas size: auto on mobile, slider on desktop
+  let sz;
+  if (isMobile()) {
+    sz = getMobileCanvasSize();
+    if (sz < 200) sz = 200;
+  } else {
+    sz = Math.round(sizeSlider.getValue());
+  }
+
+  canvas.width = sz;
+  canvas.height = sz;
+  ctx = canvas.getContext('2d');
+  mazeCanvas.width = sz;
+  mazeCanvas.height = sz;
+  mazeCtx = mazeCanvas.getContext('2d');
+  recalcGrid();
+
+  clearLogs();
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  log('--- new storm ---', 'hi');
+  clog('resetAll()');
+  clog('  canvas = ' + sz + 'x' + sz);
+  clog('  grid = ' + COLS + 'x' + ROWS + ' cells');
+
+  generateMaze();
+  const result = runBFS();
+  if (!result) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#d4a017';
+    ctx.font = (isMobile() ? '14' : '20') + 'px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('No path \u2014 regenerating\u2026', canvas.width / 2, canvas.height / 2);
+    setTimeout(resetAll, 800);
+    return;
+  }
+  startAnimation(result);
+}
+
+// ── Handle orientation / resize ──
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (isMobile()) resetAll();
+  }, 250);
+});
+
+resetAll();
+</script>
+</body>
+</html>
